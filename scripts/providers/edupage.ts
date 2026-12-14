@@ -13,12 +13,22 @@ function schoolYear(now = new Date()): number {
 
 /**
  * The week a published timetable covers. Edupage's own start date is not always updated when a
- * school copies a timetable forward (Mustamäe's weeks 7-9 all say 05.10), but their names carry
- * the real range ("1per_7n_12.10-18.10.26"), so that wins when present.
+ * school copies a timetable forward (Mustamäe's weeks 7-9 all say 05.10, Kesklinn's January weeks
+ * 19.12), but their names carry the real range, so that wins when present: Mustamäe writes
+ * "1per_7n_12.10-18.10.26", Kesklinn "Nädal18 (11.01-17.01)" with no year and "(30.11-6.12)" with
+ * one digit. Without a year it is the one putting the date nearest Edupage's own, which is off by
+ * weeks, not months: 11.01 next to 19.12.2026 is 2027.
  */
 function weekMonday(t: Row): string {
-  const m = String(t.text).match(/(\d{2})\.(\d{2})-\d{2}\.\d{2}\.(\d{2})/);
-  if (m) return mondayOf(`20${m[3]}-${m[2]}-${m[1]}`);
+  const m = String(t.text).match(/(\d{1,2})\.(\d{1,2})-\d{1,2}\.\d{1,2}(?:\.(\d{2}|\d{4}))?(?!\d)/);
+  if (m) {
+    const [day, month] = [m[1].padStart(2, "0"), m[2].padStart(2, "0")];
+    if (m[3]) return mondayOf(`${m[3].length === 2 ? `20${m[3]}` : m[3]}-${month}-${day}`);
+    const near = Number(String(t.datefrom).slice(0, 4));
+    const distance = (d: string) => Math.abs(Date.parse(d) - Date.parse(t.datefrom));
+    const dates = [near - 1, near, near + 1].map((y) => `${y}-${month}-${day}`);
+    return mondayOf(dates.sort((a, b) => distance(a) - distance(b))[0]);
+  }
   // published weeks start on Sunday; the Monday after is the one that matters
   const sunday = new Date(`${t.datefrom}T12:00:00Z`).getUTCDay() === 0;
   return mondayOf(sunday ? addDays(t.datefrom, 1) : t.datefrom);
