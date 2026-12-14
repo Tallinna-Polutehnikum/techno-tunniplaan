@@ -51,8 +51,8 @@ const matches = (query, name) => {
   return words(query).every((q) => have.some((w) => w.startsWith(q))) || compact(name).includes(compact(query));
 };
 
-async function getJson(file) {
-  const response = await fetch(`${DATA_URL}${file}`);
+async function getJson(file, init) {
+  const response = await fetch(`${DATA_URL}${file}`, init);
   if (!response.ok) throw new Error(`${file}: ${response.status}`);
   return response.json();
 }
@@ -302,20 +302,31 @@ export const useTimetableStore = defineStore('timetable', () => {
   });
 
   // Loading
+  // index.json is checked with the server on every load (not taken from the browser's cache), and the week
+  // files are asked for as of the snapshot it describes. The deploy rewrites the files every 30 minutes
+  // under the same names, so an unversioned week file could come from an older snapshot than the index
+  // (the browser's 10-minute cache, or the service worker's copy when the network is slow), and a reload
+  // showed one snapshot or the other at random.
+  const getIndex = () => getJson('index.json', { cache: 'no-cache' });
   function fetchWeek(file) {
-    weekCache[file] ??= getJson(file).catch((e) => {
-      delete weekCache[file];
+    const key = `${file}?v=${encodeURIComponent(index.value?.generated ?? '')}`;
+    weekCache[key] ??= getJson(key).catch((e) => {
+      delete weekCache[key];
       throw e;
     });
-    return weekCache[file];
+    return weekCache[key];
   }
 
   async function loadWeek() {
-    if (!week.value) return;
+    const w = week.value;
+    if (!w) return;
     try {
-      weekData.value = await fetchWeek(week.value.file);
+      const data = await fetchWeek(w.file);
+      // a week asked for since (paged to, or a jump to the next lessons) has taken over: an older
+      // request finishing after it would put its lessons under the newer week's dates
+      if (week.value === w) weekData.value = data;
     } catch (e) {
-      loadError.value = 'Tunniplaani laadimine ebaõnnestus.';
+      if (week.value === w) loadError.value = 'Tunniplaani laadimine ebaõnnestus.';
     }
   }
 
@@ -362,18 +373,24 @@ export const useTimetableStore = defineStore('timetable', () => {
   async function refresh() {
     let fresh;
     try {
-      fresh = await getJson('index.json');
+      fresh = await getIndex();
     } catch {
       return; // offline: keep what there is
     }
+    if (fresh.generated === index.value?.generated) return; // no new deploy
     for (const file of Object.keys(weekCache)) delete weekCache[file];
+    // stay on the same week: past weeks drop off the front of the list, which would shift an index
+    const shown = week.value?.monday;
     index.value = fresh;
-    await loadWeek();
+    const at = fresh.weeks.findIndex((w) => w.monday === shown);
+    const idx = at >= 0 ? at : currentWeekIdx(fresh.weeks);
+    if (idx !== weekIdx.value) weekIdx.value = idx; // the watch loads it
+    else await loadWeek();
   }
 
   async function init() {
     try {
-      index.value = await getJson('index.json');
+      index.value = await getIndex();
     } catch (e) {
       loadError.value = 'Tunniplaani andmeid ei õnnestunud laadida.';
       return;

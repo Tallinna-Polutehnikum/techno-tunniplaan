@@ -42,14 +42,18 @@ export const useKioskStore = defineStore('kiosk', () => {
 
   // This week's lessons, loaded apart from the week the timetable view is on
   const week = ref(null);
+  let loads = 0; // only the latest load sets the week, however the requests finish
   async function loadWeek() {
+    const load = ++loads;
     const monday = now.value.startOf('week').toISODate();
     const w = timetable.index?.weeks.find((x) => x.monday === monday);
+    let data;
     try {
-      week.value = w ? await timetable.fetchWeek(w.file) : null;
+      data = w ? await timetable.fetchWeek(w.file) : null;
     } catch {
-      week.value = null;
+      data = null;
     }
+    if (load === loads) week.value = data;
   }
   watch([() => timetable.index, () => now.value.toISODate()], loadWeek, { immediate: true });
 

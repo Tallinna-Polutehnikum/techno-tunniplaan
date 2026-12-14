@@ -41,16 +41,21 @@ const weekRange = computed(() => monday.value && `${monday.value.toFormat('dd.MM
 const shift = (step) => router.replace({ query: { week: weeks.value[weekIdx.value + step].monday } });
 
 const data = ref(null);
+// again when a refresh brings a new snapshot, whose week files keep their names
 watch(
-  () => weeks.value[weekIdx.value]?.file,
-  async (file) => {
+  [() => weeks.value[weekIdx.value]?.file, () => store.index?.generated],
+  async ([file], _, onCleanup) => {
+    let stale = false;
+    onCleanup(() => (stale = true)); // a week paged to since wins over this one still loading
     data.value = null;
     if (!file) return;
+    let result;
     try {
-      data.value = await store.fetchWeek(file);
+      result = await store.fetchWeek(file);
     } catch {
-      data.value = { lessons: [] };
+      result = { lessons: [] };
     }
+    if (!stale) data.value = result;
   },
   { immediate: true },
 );
